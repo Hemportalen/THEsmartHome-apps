@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- The house's own voice: one natural Swedish voice for every assistant. It is made in Google Colab (train_house_voice.ipynb) from a recording of someone who has said yes to it, or from Chatterbox's own voice: Chatterbox reads Swedish sentences, Whisper checks them and a Piper voice is trained on them, so it is as fast as Piper. The work is kept in Google Drive and goes on if Colab stops. Home Assistant puts the voice in Piper and gives it to every assistant.
+
 ## 0.6.2
 
 - The habits are kept when the brain or Home Assistant restarts, new devices reach the brain within seconds instead of within an hour, and the brain looks for suggestions again at once when the house changes.

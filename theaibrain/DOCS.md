@@ -42,3 +42,7 @@ Training *Hej huset* needs a graphics card, so the app has it done in **Google C
 3. Choose **Runtime → Run all** and keep the tab open for about an hour. The panels show how far it has come.
 
 The new version comes back to Home Assistant by itself and is used only if it is better than the one in use. Colab reaches Home Assistant through its address on the internet, so this needs **Home Assistant Cloud** or an external URL (**Settings → System → Network**). The recordings of the wake word are sent to Google for the training and are gone when the Colab session ends.
+
+## The house's own voice
+
+Every assistant in the house can speak with one natural Swedish voice. It is made in Google Colab from a recording of someone who has said yes to it, or from Chatterbox's own voice: call **thesmarthome.train_house_voice** in Home Assistant, open the notebook in the notification and paste the code. Chatterbox reads a few thousand Swedish sentences with the voice, Whisper throws away the ones that come out wrong, and a Piper voice is trained on the rest, so it answers as fast as Piper. Everything is kept in your Google Drive (THEsmartHome/husets-rost): if Colab stops, run the notebook again with the same code. A short trial comes back after a few hours, to hear it; the full training takes longer, much less with a faster graphics card (Colab Pro). Home Assistant puts each version in Piper and, when it is done, makes it the voice of every assistant.

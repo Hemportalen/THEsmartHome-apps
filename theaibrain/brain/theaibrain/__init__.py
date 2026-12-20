@@ -1,3 +1,3 @@
 """THEaiBrain: THEsmartHome's AI. On a Mac or Windows computer next to Ollama, or as an app in Home Assistant that asks the cloud agent."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

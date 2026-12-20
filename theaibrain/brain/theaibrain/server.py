@@ -35,6 +35,18 @@
     POST /wakeword/colab/result?word=&ticket=      a zip: <word>.tflite, <word>.json, result.json
     POST /wakeword/colab/failed?word=&ticket=      {"error": ...}
 
+    The house's own voice (housevoice.py), trained in Google Colab:
+    GET  /housevoice                 state, stage, progress, version, the source voice
+    POST /housevoice/source?name=&consent=1   a recording of the voice to copy (wav, or 16 kHz PCM)
+    POST /housevoice/source?builtin=1         Chatterbox's own voice instead
+    DELETE /housevoice/source        forget the recording
+    POST /housevoice/train           {"rooms": [...], "people": [...]}: a ticket for the notebook
+    GET  /housevoice/voice?file=onnx|json     the voice in use
+    GET  /housevoice/colab/package?ticket=    the source voice and the house's sentences, as a zip
+    POST /housevoice/colab/progress?ticket=   {"stage": "dataset" | "train", "progress": 0..1, "remaining": s, "note": ...}
+    POST /housevoice/colab/failed?ticket=     {"error": ...} (the next session goes on)
+    POST /housevoice/colab/result?ticket=&part=&parts=   the voice as a zip, in parts
+
     POST /pair                       the token, once, for the Home Assistant that found the brain
                                      on the network (discovery.py); needs no token
 
@@ -59,6 +71,7 @@ from .engine import Brain
 from .store import Store
 from .suggest import ollama_request, parse_ollama
 from .voice import Voices, speechbrain_embedder
+from .housevoice import HouseVoice
 from .optimize import Optimizer
 from .wakeword import WakeWordSamples
 
@@ -67,6 +80,7 @@ BRAIN = web.AppKey("brain", Brain)
 VOICES = web.AppKey("voices", Voices)
 WAKEWORD = web.AppKey("wakeword", WakeWordSamples)
 OPTIMIZER = web.AppKey("optimizer", Optimizer)
+HOUSEVOICE = web.AppKey("housevoice", HouseVoice)
 PAIRING = web.AppKey("pairing", Pairing)
 DEFAULT_WORD = "hej_huset"
 HABITS_AT = (3, 30)  # count the habits every night at 03:30
@@ -286,6 +300,66 @@ async def _model(request: web.Request) -> web.Response:
     return web.FileResponse(path)
 
 
+async def _housevoice(request: web.Request) -> web.Response:
+    voice = request.app[HOUSEVOICE]
+    if request.method == "GET":
+        return web.json_response(voice.status())
+    data = await request.json() if request.can_read_body else {}
+    try:
+        return web.json_response(voice.start(data.get("rooms"), data.get("people")))
+    except RuntimeError as err:
+        raise web.HTTPConflict(text=str(err)) from err
+
+
+async def _housevoice_source(request: web.Request) -> web.Response:
+    voice = request.app[HOUSEVOICE]
+    if request.method == "DELETE":
+        voice.forget_source()
+        return web.json_response(voice.status())
+    if request.query.get("builtin") == "1":
+        voice.use_builtin()
+        return web.json_response(voice.status())
+    try:
+        await asyncio.to_thread(
+            voice.set_recording, await request.read(), request.query.get("name", ""), request.query.get("consent") == "1"
+        )
+    except ValueError as err:
+        raise web.HTTPBadRequest(text=str(err)) from err
+    return web.json_response(voice.status())
+
+
+async def _housevoice_file(request: web.Request) -> web.Response:
+    path = request.app[HOUSEVOICE].voice_file(request.query.get("file", "onnx"))
+    if path is None:
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
+
+
+async def _housevoice_colab(request: web.Request) -> web.Response:
+    voice = request.app[HOUSEVOICE]
+    ticket = request.query.get("ticket", "")
+    step = request.match_info["step"]
+    try:
+        if step == "package" and request.method == "GET":
+            return web.Response(body=await asyncio.to_thread(voice.package, ticket), content_type="application/zip")
+        if step == "progress" and request.method == "POST":
+            data = await request.json()
+            voice.progress(ticket, str(data.get("stage") or ""), float(data.get("progress") or 0), data.get("remaining"), str(data.get("note") or ""))
+            return web.json_response({"ok": True})
+        if step == "failed" and request.method == "POST":
+            data = await request.json()
+            voice.failed(ticket, str(data.get("error") or "failed"))
+            return web.json_response({"ok": True})
+        if step == "result" and request.method == "POST":
+            part, parts = int(request.query.get("part", "0")), int(request.query.get("parts", "1"))
+            return web.json_response(await asyncio.to_thread(voice.result_part, ticket, part, parts, await request.read()))
+    except PermissionError as err:
+        raise web.HTTPForbidden(text="ticket") from err
+    except (ValueError, TypeError) as err:
+        raise web.HTTPBadRequest(text=str(err)) from err
+    raise web.HTTPNotFound()
+
+
 async def _nightly(app: web.Application) -> None:
     """Count the habits once a night."""
     brain = app[BRAIN]
@@ -308,13 +382,15 @@ def make_app(
     voices: Voices | None = None,
     wakeword: WakeWordSamples | None = None,
     optimizer: Optimizer | None = None,
+    housevoice: HouseVoice | None = None,
 ) -> web.Application:
-    app = web.Application(middlewares=[_auth], client_max_size=4 * 1024 * 1024)
+    app = web.Application(middlewares=[_auth], client_max_size=8 * 1024 * 1024)
     app["token"] = token
     app[BRAIN] = brain
     app[VOICES] = voices or Voices(brain.store, _lazy(speechbrain_embedder))
     app[WAKEWORD] = wakeword or WakeWordSamples(brain.store.folder / "wakeword")
     app[OPTIMIZER] = optimizer or Optimizer(app[WAKEWORD].folder)
+    app[HOUSEVOICE] = housevoice or HouseVoice(brain.store.folder / "housevoice")
     app.add_routes(
         [
             web.get("/health", _health),
@@ -343,6 +419,13 @@ def make_app(
             web.get("/wakeword/model", _model),
             web.get("/wakeword/colab/{step}", _colab),
             web.post("/wakeword/colab/{step}", _colab),
+            web.get("/housevoice", _housevoice),
+            web.post("/housevoice/train", _housevoice),
+            web.post("/housevoice/source", _housevoice_source),
+            web.delete("/housevoice/source", _housevoice_source),
+            web.get("/housevoice/voice", _housevoice_file),
+            web.get("/housevoice/colab/{step}", _housevoice_colab),
+            web.post("/housevoice/colab/{step}", _housevoice_colab),
         ]
     )
 
