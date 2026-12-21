@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Samtal med huset</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b1211; --card: #13201e; --line: #24413c; --ink: #e8f2f0; --muted: #8fa9a4; --accent: #4fb3a1; --warn: #e0a458; }
+  body { margin: 0; font: 16px/1.45 -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 24px 60px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  p.lead { color: var(--muted); margin: 0 0 22px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+  button, select { font: inherit; height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: #062420; border: 0; font-weight: 600; }
+  .state { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); margin-bottom: 18px; }
+  .dot { width: 18px; height: 18px; border-radius: 9px; background: var(--muted); flex: none; transition: background .15s, transform .15s; }
+  .dot.you { background: #e05d5d; transform: scale(1.25); }
+  .dot.think { background: var(--warn); }
+  .dot.talk { background: var(--accent); transform: scale(1.15); }
+  .meter { flex: 1; height: 8px; border-radius: 4px; background: #0b1817; overflow: hidden; position: relative; }
+  .meter i { position: absolute; inset: 0 auto 0 0; background: var(--accent); width: 0; }
+  .meter b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--warn); }
+  .log { display: flex; flex-direction: column; gap: 10px; }
+  .msg { padding: 12px 16px; border-radius: 14px; max-width: 80%; }
+  .msg.you { align-self: flex-end; background: #1d3a35; }
+  .msg.ai { align-self: flex-start; background: var(--card); border: 1px solid var(--line); }
+  .msg.cut { opacity: .6; }
+  .msg small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  details { color: var(--muted); margin-top: 26px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Samtal med huset</h1>
+  <p class="lead">Prata som vanligt. Den lyssnar hela tiden, också medan den svarar, så du kan avbryta mitt i. Allt körs i huset, utan internet. <span id="model"></span></p>
+  <div class="row">
+    <button class="primary" id="start">Starta samtalet</button>
+    <button id="sample">Provlyssna rösten</button>
+    <button id="reset">Börja om</button>
+  </div>
+  <div class="row"><input id="sampletext" placeholder="Skriv en egen mening att provlyssna (valfritt)" style="flex: 1; font: inherit; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink)"></div>
+  <div class="state"><div class="dot" id="dot"></div><div id="status" style="min-width: 210px">Tryck på Starta samtalet</div><div class="meter"><i id="lvl"></i><b id="thr"></b></div></div>
+  <div class="stats">
+    <div class="stat"><b id="s-first">–</b><span>Från att du tystnar till att svaret hörs</span></div>
+    <div class="stat"><b id="s-stt">–</b><span>Whisper (tal till text)</span></div>
+    <div class="stat"><b id="s-llm">–</b><span>Ollama, första ordet</span></div>
+    <div class="stat"><b id="s-tts">–</b><span>Rösten, första meningen</span></div>
+  </div>
+  <div class="log" id="log"></div>
+  <details>
+    <summary>Om samtalet</summary>
+    <p>Mikrofonen använder webbläsarens ekosläckning, så att den inte hör sig själv i datorns högtalare. Avbryter den sig själv ändå, sänk volymen lite. Med hörlurar fungerar det alltid.</p>
+    <p>Svarstiden räknas från att du har tystnat (efter en kort paus på 0,7 sekunder, som också ingår) tills det första ljudet spelas.</p>
+  </details>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const RATE = 16000, FRAME = 320;            // 20 ms frames at 16 kHz
+const END_SILENCE = 700, PRE_ROLL = 300, MIN_SPEECH = 250, BARGE = 220;
+let ws, ctx, out, state = 'idle', floor = 0.004, calib = [], frames = 0;
+let speaking = false, speechMs = 0, silenceMs = 0, loudMs = 0, preroll = [], tEnd = 0, firstPlayed = false;
+let queue = Promise.resolve(), sources = [], playUntil = 0, turn = 0, cur = null, lastAi = null;
+
+function setState(s, text) {
+  state = s;
+  $('dot').className = 'dot ' + ({ you: 'you', think: 'think', talk: 'talk' }[s] || '');
+  $('status').textContent = text;
+}
+function add(cls, text, small) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls; d.textContent = text;
+  if (small) { const s = document.createElement('small'); s.textContent = small; d.appendChild(s); }
+  $('log').appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  return d;
+}
+const fmt = (v) => v == null ? '–' : (v / 1000).toFixed(2) + ' s';
+const playing = () => out && out.currentTime < playUntil - 0.02;
+
+function stopPlayback() {
+  const cut = playing() || sources.length > 0;
+  for (const s of sources) { try { s.stop(); } catch (e) {} }
+  sources = []; playUntil = 0; queue = Promise.resolve(); turn++;
+  if (cut && lastAi) { lastAi.classList.add('cut'); lastAi.append(Object.assign(document.createElement('small'), { textContent: 'Avbruten av dig' })); }
+  cur = null; lastAi = null;
+}
+
+function play(buf, myTurn) {
+  queue = queue.then(async () => {
+    if (myTurn !== turn) return;
+    const audio = await out.decodeAudioData(buf);
+    if (myTurn !== turn) return;
+    const src = out.createBufferSource();
+    src.buffer = audio; src.connect(out.destination);
+    const at = Math.max(out.currentTime + 0.02, playUntil);
+    src.start(at); playUntil = at + audio.duration; sources.push(src);
+    if (!firstPlayed && tEnd) {
+      firstPlayed = true;
+      const delay = performance.now() - tEnd + (at - out.currentTime) * 1000 + END_SILENCE;
+      $('s-first').textContent = fmt(delay);
+    }
+    if (state !== 'you') setState('talk', 'Svarar … (prata för att avbryta)');
+    src.onended = () => { sources = sources.filter((x) => x !== src); if (!playing() && state === 'talk') setState('listen', 'Lyssnar'); };
+  });
+}
+
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function sendPcm(f32) {
+  const i16 = new Int16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) i16[i] = Math.max(-1, Math.min(1, f32[i])) * 32767;
+  if (ws && ws.readyState === 1) ws.send(i16.buffer);
+}
+
+function onFrame(f) {
+  let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
+  const rms = Math.sqrt(sum / f.length);
+  frames++;
+  if (frames < 75) { calib.push(rms); if (frames === 74) { calib.sort(); floor = Math.max(0.002, calib[Math.floor(calib.length * 0.6)]); setState('listen', 'Lyssnar'); } return; }
+  // Higher bar while the answer plays: what is left of the echo should not count as you.
+  const thr = Math.max(0.012, floor * 4) * (playing() ? 2.5 : 1);
+  $('lvl').style.width = Math.min(100, rms * 600) + '%';
+  $('thr').style.left = Math.min(100, thr * 600) + '%';
+  const loud = rms > thr;
+  if (!speaking) {
+    preroll.push(f); if (preroll.length > PRE_ROLL / 20) preroll.shift();
+    loudMs = loud ? loudMs + 20 : 0;
+    if (loudMs >= (playing() ? BARGE : 60)) {
+      speaking = true; speechMs = loudMs; silenceMs = 0;
+      if (playing() || sources.length) stopPlayback();
+      send({ t: 'start' });
+      for (const p of preroll) sendPcm(p);
+      preroll = [];
+      setState('you', 'Du pratar');
+    }
+    return;
+  }
+  sendPcm(f);
+  if (loud) { speechMs += 20; silenceMs = 0; } else silenceMs += 20;
+  if (silenceMs >= END_SILENCE) {
+    speaking = false; loudMs = 0;
+    if (speechMs < MIN_SPEECH) { send({ t: 'cancel' }); setState('listen', 'Lyssnar'); return; }
+    tEnd = performance.now(); firstPlayed = false; turn++;
+    send({ t: 'end' });
+    setState('think', 'Tänker …');
+  }
+}
+
+async function start() {
+  $('start').disabled = true;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  ctx = new AudioContext();
+  out = new AudioContext();
+  const worklet = `class P extends AudioWorkletProcessor {
+    constructor() { super(); this.step = sampleRate / ${RATE}; this.pos = 0; this.acc = []; }
+    process(inputs) { const ch = inputs[0][0]; if (!ch) return true;
+      for (let i = 0; i < ch.length; i++) { this.pos += 1; if (this.pos >= this.step) { this.pos -= this.step; this.acc.push(ch[i]); } }
+      while (this.acc.length >= ${FRAME}) this.port.postMessage(new Float32Array(this.acc.splice(0, ${FRAME})));
+      return true; } }
+    registerProcessor('p', P);`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: 'text/javascript' })));
+  const node = new AudioWorkletNode(ctx, 'p');
+  node.port.onmessage = (e) => onFrame(e.data);
+  ctx.createMediaStreamSource(stream).connect(node);
+  setState('idle', 'Var tyst en sekund …');
+}
+
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/samtal/ws${location.search}`);
+  ws.binaryType = 'arraybuffer';
+  let myTurn = 0;
+  ws.onmessage = (e) => {
+    if (typeof e.data !== 'string') { if (out) play(e.data, myTurn); return; }
+    const m = JSON.parse(e.data);
+    if (m.t === 'hello') {
+      $('model').textContent = 'Modell: ' + m.model + '. Röst: ' + m.voice + '.';
+      if (state === 'think' && !speaking) setState('listen', 'Lyssnar');
+    } else if (m.t === 'heard') {
+      add('you', m.text, 'Whisper ' + fmt(m.stt_ms)); $('s-stt').textContent = fmt(m.stt_ms);
+      myTurn = turn; cur = null;
+    } else if (m.t === 'nothing') {
+      setState('listen', 'Lyssnar (hörde inga ord)');
+    } else if (m.t === 'text') {
+      if (!cur) cur = lastAi = add('ai', m.text);
+      else cur.firstChild.textContent += ' ' + m.text;
+      if (state === 'think') setState('think', 'Rösten läser in svaret …');
+    } else if (m.t === 'say') {
+      if (m.text === '(provlyssning)') { myTurn = turn; return; }
+      if ($('s-tts').dataset.turn !== String(myTurn)) { $('s-tts').dataset.turn = String(myTurn); $('s-tts').textContent = fmt(m.tts_ms); }
+    } else if (m.t === 'done') {
+      $('s-llm').textContent = fmt(m.llm_first_ms);
+      if (cur) cur.append(Object.assign(document.createElement('small'), { textContent: `Ollama första ordet ${fmt(m.llm_first_ms)} · hela svaret ${fmt(m.total_ms)}` }));
+      cur = null;
+      if (!playing() && !sources.length && state === 'think') setState('listen', 'Lyssnar');
+    } else if (m.t === 'error') {
+      add('ai', 'Fel: ' + m.text); if (ctx) setState('listen', 'Lyssnar');
+    }
+  };
+  ws.onclose = () => { setState('idle', 'Kontakten med THEaiBrain bröts. Ladda om sidan.'); };
+}
+
+$('start').onclick = () => start().catch((e) => setState('idle', 'Ingen mikrofon: ' + e.message));
+$('sample').onclick = () => { if (!out) out = new AudioContext(); stopPlayback(); send({ t: 'sample', text: $('sampletext').value }); };
+$('reset').onclick = () => { stopPlayback(); send({ t: 'reset' }); $('log').innerHTML = ''; };
+connect();
+</script>
+</body>
+</html>
