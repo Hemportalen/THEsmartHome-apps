@@ -12,6 +12,13 @@ dynamic = ["version"]
 
 [project.optional-dependencies]
 voice = ["speechbrain>=1.0", "torch>=2.2", "torchaudio>=2.2"]
+# The conversation assistant in full duplex: Piper (the house's voice) and Whisper.
+conversation = [
+    "piper-tts>=1.3",
+    "numpy",
+    "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
+]
 test = ["pytest>=8", "pytest-asyncio>=0.23", "pytest-aiohttp>=1.0"]
 
 [project.scripts]
@@ -22,6 +29,9 @@ version = { attr = "theaibrain.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["theaibrain*"]
+
+[tool.setuptools.package-data]
+theaibrain = ["web/*.html"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

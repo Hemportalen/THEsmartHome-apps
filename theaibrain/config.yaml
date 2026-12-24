@@ -1,5 +1,5 @@
 name: THEaiBrain
-version: "0.7.0"
+version: "0.8.0"
 slug: theaibrain
 description: THEsmartHome's AI brain. Learns the household's habits and suggests what the house could do, with your cloud AI doing the heavy work.
 url: https://github.com/Hemportalen/THEsmartHome/tree/main/THEaiBrain

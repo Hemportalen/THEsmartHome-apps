@@ -47,6 +47,12 @@
     POST /housevoice/colab/failed?ticket=     {"error": ...} (the next session goes on)
     POST /housevoice/colab/result?ticket=&part=&parts=   the voice as a zip, in parts
 
+    The conversation assistant in full duplex (conversation.py):
+    GET  /samtal                     the conversation page
+    GET  /samtal/ws                  the conversation, a WebSocket (audio in, the house's voice out)
+    These two need no token from this computer itself (http://localhost:8765/samtal: a
+    browser only lets a page use the microphone there), and ?token= from anywhere else.
+
     POST /pair                       the token, once, for the Home Assistant that found the brain
                                      on the network (discovery.py); needs no token
 
@@ -58,7 +64,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import importlib.util
+import ipaddress
+import json
 import logging
+from pathlib import Path
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -66,6 +76,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import ClientSession, ClientTimeout, web
 
 from . import __version__
+from .conversation import Assistant, Conversation, Ear, Mouth, Talk
 from .discovery import Pairing, advertise
 from .engine import Brain
 from .store import Store
@@ -82,6 +93,9 @@ WAKEWORD = web.AppKey("wakeword", WakeWordSamples)
 OPTIMIZER = web.AppKey("optimizer", Optimizer)
 HOUSEVOICE = web.AppKey("housevoice", HouseVoice)
 PAIRING = web.AppKey("pairing", Pairing)
+ASSISTANT = web.AppKey("assistant", Assistant)
+CONVERSATION_PATHS = ("/samtal", "/samtal/ws")
+PAGE = Path(__file__).parent / "web" / "samtal.html"
 DEFAULT_WORD = "hej_huset"
 HABITS_AT = (3, 30)  # count the habits every night at 03:30
 
@@ -92,12 +106,70 @@ async def _auth(request: web.Request, handler):
         return await handler(request)
     token = request.app["token"]
     given = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    if request.path in CONVERSATION_PATHS:
+        if _this_computer(request):
+            return await handler(request)
+        given = given or request.query.get("token", "")
     if not token or not hmac.compare_digest(given, token):
         raise web.HTTPUnauthorized()
     pairing = request.app.get(PAIRING)
     if pairing is not None and not pairing.paired:
         pairing.close()  # entered by hand: the token is already in use
     return await handler(request)
+
+
+def _this_computer(request: web.Request) -> bool:
+    try:
+        return ipaddress.ip_address(request.remote or "").is_loopback
+    except ValueError:
+        return False
+
+
+async def _samtal(request: web.Request) -> web.Response:
+    return web.FileResponse(PAGE, headers={"Cache-Control": "no-store"})
+
+
+def conversation_missing() -> str | None:
+    """Why the conversation cannot run here, in words for the page; None when it can."""
+    if importlib.util.find_spec("piper_tts") is None:
+        return "Samtalet behöver Piper och Whisper. Kör installationen av THEaiBrain igen, så kommer de med."
+    return None
+
+
+async def _samtal_ws(request: web.Request) -> web.WebSocketResponse:
+    ws = web.WebSocketResponse(max_msg_size=4 * 1024 * 1024)
+    await ws.prepare(request)
+    assistant = request.app.get(ASSISTANT)
+    missing = "Samtalet finns bara när THEaiBrain körs på en egen dator med Ollama." if assistant is None else conversation_missing()
+    if missing:
+        await ws.send_json({"t": "error", "text": missing})
+        await ws.close()
+        return ws
+
+    async def send_json(msg: dict) -> None:
+        if not ws.closed:
+            await ws.send_json(msg)
+
+    async def send_bytes(data: bytes) -> None:
+        if not ws.closed:
+            await ws.send_bytes(data)
+
+    conversation = Conversation(assistant, send_json, send_bytes)
+    await send_json({"t": "hello", "model": assistant.model, "voice": assistant.voice_name()})
+    try:
+        async for msg in ws:
+            if msg.type == web.WSMsgType.BINARY:
+                conversation.audio.extend(msg.data)
+            elif msg.type == web.WSMsgType.TEXT:
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if isinstance(data, dict):
+                    await conversation.handle(data)
+    finally:
+        conversation.cancel()
+    return ws
 
 
 async def _pair(request: web.Request) -> web.Response:
@@ -426,6 +498,8 @@ def make_app(
             web.get("/housevoice/voice", _housevoice_file),
             web.get("/housevoice/colab/{step}", _housevoice_colab),
             web.post("/housevoice/colab/{step}", _housevoice_colab),
+            web.get("/samtal", _samtal),
+            web.get("/samtal/ws", _samtal_ws),
         ]
     )
 
@@ -469,6 +543,10 @@ def run(db: str, token: str, ollama_url: str, model: str, host: str, port: int) 
     store = Store(db)
     brain = Brain(store, ollama(ollama_url, model))
     app = make_app(brain, token)
+    housevoice = app[HOUSEVOICE]
+    app[ASSISTANT] = Assistant(
+        Ear(), Mouth(store.folder / "piper", lambda: housevoice.voice_file("onnx")), Talk(ollama_url, model), model
+    )
     # On a computer, the brain announces itself so THEsmartHome finds it (the app in Home Assistant uses Supervisor instead).
     app[PAIRING] = Pairing(store, token)
 

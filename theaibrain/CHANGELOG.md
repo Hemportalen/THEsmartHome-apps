@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Talking with the house in full duplex, on THEaiBrain on a computer of its own: http://localhost:8765/samtal. Whisper, Ollama and Piper with the house's voice, and you can talk over it. Not in this app (it has no Ollama of its own); the page says so.
+
 ## 0.7.0
 
 - The house's own voice: one natural Swedish voice for every assistant. It is made in Google Colab (train_house_voice.ipynb) from a recording of someone who has said yes to it, or from Chatterbox's own voice: Chatterbox reads Swedish sentences, Whisper checks them and a Piper voice is trained on them, so it is as fast as Piper. The work is kept in Google Drive and goes on if Colab stops. Home Assistant puts the voice in Piper and gives it to every assistant.
