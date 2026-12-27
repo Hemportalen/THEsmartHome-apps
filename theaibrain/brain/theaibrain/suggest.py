@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 from .habits import WEEKDAY, WEEKEND, Habit, clock, day_kind, house_day, is_on, minute_of_day
 from .store import Entity, House
+from .texts import NAMES, code, text
 
 LATE = 20  # minutes after a habit's usual time (plus its spread) before it counts as forgotten
 STALE = 4 * 60  # ... and no later than this
@@ -113,7 +114,6 @@ def deviations(house: House, habits: list[Habit], now: float, started_today: dic
     moment = datetime.fromtimestamp(now, tz)
     minute = minute_of_day(moment)
     today = day_kind(house_day(moment))
-    sv = house.language.startswith("sv")
     found: list[Candidate] = []
     for habit in habits:
         if habit.days != today:
@@ -131,13 +131,9 @@ def deviations(house: House, habits: list[Habit], now: float, started_today: dic
             service = OFF_SERVICES.get(entity.domain)
             if service is None or not entity.exposed:
                 continue
-            fact = (
-                f"{entity.name}{_in(entity, sv)} brukar stängas av runt {clock(habit.minute)} men är på nu"
-                if sv
-                else f"{entity.name}{_in(entity, sv)} is usually turned off around {clock(habit.minute)} but is on now"
-            )
+            fact = text(house.language, "off", name=entity.name, area=_in(entity, house.language), at=clock(habit.minute))
             if _area_used(house, entity.area) is False:
-                fact += ", och ingen är där" if sv else ", and nobody is there"
+                fact += text(house.language, "nobody")
             found.append(Candidate(f"off:{habit.entity_id}", fact, {"service": service, "entity_id": [habit.entity_id]}))
         elif habit.kind == "scene" and entity.exposed:
             if not (-SCENE_BEFORE <= late <= SCENE_AFTER):
@@ -147,17 +143,14 @@ def deviations(house: House, habits: list[Habit], now: float, started_today: dic
                 continue  # already started
             if not _someone_home(house):
                 continue
-            fact = (
-                f"{entity.name} brukar startas runt {clock(habit.minute)} {'vardagar' if today == WEEKDAY else 'helger'}"
-                if sv
-                else f"{entity.name} is usually started around {clock(habit.minute)} on {'weekdays' if today == WEEKDAY else 'weekends'}"
-            )
+            days = text(house.language, "weekday" if today == WEEKDAY else "weekend")
+            fact = text(house.language, "scene", name=entity.name, at=clock(habit.minute), days=days)
             found.append(Candidate(f"scene:{habit.entity_id}", fact, {"service": "scene.turn_on", "entity_id": [habit.entity_id]}))
     return found
 
 
-def _in(entity: Entity, sv: bool) -> str:
-    return (f" i {entity.area}" if sv else f" in {entity.area}") if entity.area else ""
+def _in(entity: Entity, language: str) -> str:
+    return text(language, "in_area", area=entity.area) if entity.area else ""
 
 
 def _someone_home(house: House) -> bool:
@@ -174,7 +167,6 @@ def _someone_home(house: House) -> bool:
 def automation_candidates(house: House, feedback: list[dict[str, Any]], now: float) -> list[Candidate]:
     """Suggestions the family said yes to several times, at about the same time, as an automation."""
     tz = ZoneInfo(house.time_zone)
-    sv = house.language.startswith("sv")
     accepted: dict[str, list[dict[str, Any]]] = {}
     paused: set[str] = set()
     for item in feedback:
@@ -197,25 +189,19 @@ def automation_candidates(house: House, feedback: list[dict[str, Any]], now: flo
         weekdays = (WEEKDAYS if WEEKDAY in kinds else []) + (WEEKEND_DAYS if WEEKEND in kinds else [])
         action = items[-1]["action"]
         targets = ", ".join(house.entities[e].name if e in house.entities else e for e in action.get("entity_id", []))
-        when = _days_text(weekdays, sv)
-        fact = (
-            f"Ni har sagt ja till \"{action['service']}\" för {targets} {len(items)} gånger runt {at}. "
-            f"Föreslå att det görs automatiskt {at} {when}."
-            if sv
-            else f"You said yes to \"{action['service']}\" for {targets} {len(items)} times around {at}. "
-            f"Suggest doing it automatically at {at} {when}."
+        when = _days_text(weekdays, house.language)
+        fact = text(
+            house.language, "accepted", service=action["service"], targets=targets, count=len(items), at=at, when=when
         )
         automation = {"alias": f"THEsmartHome: {targets} {at}", "time": f"{at}:00", "weekdays": weekdays, "action": action}
         found.append(Candidate(f"automation:{key}", fact, None, automation))
     return found
 
 
-def _days_text(weekdays: list[str], sv: bool) -> str:
+def _days_text(weekdays: list[str], language: str) -> str:
     if len(weekdays) == 7:
-        return "varje dag" if sv else "every day"
-    if weekdays == WEEKDAYS:
-        return "varje vardag" if sv else "every weekday"
-    return "varje helg" if sv else "every weekend"
+        return text(language, "every_day")
+    return text(language, "every_weekday" if weekdays == WEEKDAYS else "every_weekend")
 
 
 # ------------------------------------------------------------------ choosing
@@ -338,6 +324,7 @@ def prompt(house: House, habits: list[Habit], candidates: list[Candidate], feedb
             "You are the house's assistant. Write ONE short, friendly suggestion for the people living here, or none. "
             "Base it on the house's habits, what is unusual right now and the state of the house. "
             "Write no suggestion if nothing is worth saying. Never name people. "
+            f"Write text, why and button in {NAMES[code(house.language)]}. "
             "text: at most 110 characters, a question or a suggestion. why: one short sentence. "
             "button: the button's text, at most 12 characters, for example \"Turn off\". "
             "key: the key in brackets if the suggestion comes from a deviation, otherwise a short word of your own. "
@@ -367,13 +354,14 @@ def from_ai(answer: dict[str, Any], house: House, candidates: list[Candidate], s
     known = next((c for c in candidates if c.key == key), None)
     if known is not None and action is None:
         action = known.action
-    sv = house.language.startswith("sv")
     return Suggestion(
         id=uuid.uuid4().hex,
         key=key,
         text=str(answer["text"]).strip()[:160],
         why=str(answer.get("why") or "").strip()[:200],
-        button=(str(answer.get("button") or "").strip()[:16] or ("Gör det" if sv else "Do it")) if action else ("Okej" if sv else "OK"),
+        button=(str(answer.get("button") or "").strip()[:16] or text(house.language, "do_it"))
+        if action
+        else text(house.language, "ok"),
         action=action,
         created=now,
         expires=now + EXPIRES,
@@ -382,36 +370,24 @@ def from_ai(answer: dict[str, Any], house: House, candidates: list[Candidate], s
 
 def automation_suggestion(candidate: Candidate, house: House, now: float) -> Suggestion:
     """An automation suggestion, worded without the AI."""
-    sv = house.language.startswith("sv")
     automation = candidate.automation or {}
     targets = ", ".join(
         house.entities[e].name if e in house.entities else e for e in automation.get("action", {}).get("entity_id", [])
     )
     at = automation.get("time", "")[:5]
-    when = _days_text(automation.get("weekdays", []), sv)
-    verb = _verb(automation.get("action", {}).get("service", ""), sv)
-    text = f"Ska jag {verb} {targets} {at} {when}?" if sv else f"Shall I {verb} {targets} at {at} {when}?"
+    when = _days_text(automation.get("weekdays", []), house.language)
+    service = automation.get("action", {}).get("service", "").split(".", 1)[-1]
+    ask = f"ask_{service}" if service in ("turn_off", "turn_on", "close_cover", "lock") else "ask"
     return Suggestion(
         id=uuid.uuid4().hex,
         key=candidate.key,
-        text=text,
+        text=text(house.language, ask, targets=targets, at=at, when=when),
         why=candidate.fact,
-        button="Ja, varje gång" if sv else "Yes, always",
+        button=text(house.language, "always"),
         automation=automation,
         created=now,
         expires=now + 12 * 3600,
     )
-
-
-def _verb(service: str, sv: bool) -> str:
-    action = service.split(".", 1)[-1]
-    words = {
-        "turn_off": ("stänga av", "turn off"),
-        "turn_on": ("sätta på", "turn on"),
-        "close_cover": ("stänga", "close"),
-        "lock": ("låsa", "lock"),
-    }.get(action, ("göra det med", "do it for"))
-    return words[0 if sv else 1]
 
 
 def done(suggestion: Suggestion, house: House, started: dict[str, float]) -> bool:

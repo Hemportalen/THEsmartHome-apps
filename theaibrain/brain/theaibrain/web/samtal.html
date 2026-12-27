@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Samtal med huset</title>
+<title>Talk with the house</title>
 <style>
   :root { color-scheme: dark; --bg: #0b1211; --card: #13201e; --line: #24413c; --ink: #e8f2f0; --muted: #8fa9a4; --accent: #4fb3a1; --warn: #e0a458; }
   body { margin: 0; font: 16px/1.45 -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--ink); }
@@ -36,29 +36,65 @@
 </head>
 <body>
 <main>
-  <h1>Samtal med huset</h1>
-  <p class="lead">Prata som vanligt. Den lyssnar hela tiden, också medan den svarar, så du kan avbryta mitt i. Allt körs i huset, utan internet. <span id="model"></span></p>
+  <h1 data-t="title">Talk with the house</h1>
+  <p class="lead"><span data-t="lead">Talk as usual. It listens all the time, also while it answers, so you can interrupt it. Everything runs in the house, without the internet.</span> <span id="model"></span></p>
   <div class="row">
-    <button class="primary" id="start">Starta samtalet</button>
-    <button id="sample">Provlyssna rösten</button>
-    <button id="reset">Börja om</button>
+    <button class="primary" id="start" data-t="start">Start the conversation</button>
+    <button id="sample" data-t="sample">Hear the voice</button>
+    <button id="reset" data-t="reset">Start over</button>
   </div>
-  <div class="row"><input id="sampletext" placeholder="Skriv en egen mening att provlyssna (valfritt)" style="flex: 1; font: inherit; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink)"></div>
-  <div class="state"><div class="dot" id="dot"></div><div id="status" style="min-width: 210px">Tryck på Starta samtalet</div><div class="meter"><i id="lvl"></i><b id="thr"></b></div></div>
+  <div class="row"><input id="sampletext" data-placeholder="own" placeholder="Write a sentence of your own to hear (optional)" style="flex: 1; font: inherit; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink)"></div>
+  <div class="state"><div class="dot" id="dot"></div><div id="status" style="min-width: 210px" data-t="press">Press Start the conversation</div><div class="meter"><i id="lvl"></i><b id="thr"></b></div></div>
   <div class="stats">
-    <div class="stat"><b id="s-first">–</b><span>Från att du tystnar till att svaret hörs</span></div>
-    <div class="stat"><b id="s-stt">–</b><span>Whisper (tal till text)</span></div>
-    <div class="stat"><b id="s-llm">–</b><span>Ollama, första ordet</span></div>
-    <div class="stat"><b id="s-tts">–</b><span>Rösten, första meningen</span></div>
+    <div class="stat"><b id="s-first">–</b><span data-t="stat_first">From when you stop talking until the answer is heard</span></div>
+    <div class="stat"><b id="s-stt">–</b><span data-t="stat_stt">Whisper (speech to text)</span></div>
+    <div class="stat"><b id="s-llm">–</b><span data-t="stat_llm">Ollama, the first word</span></div>
+    <div class="stat"><b id="s-tts">–</b><span data-t="stat_tts">The voice, the first sentence</span></div>
   </div>
   <div class="log" id="log"></div>
   <details>
-    <summary>Om samtalet</summary>
-    <p>Mikrofonen använder webbläsarens ekosläckning, så att den inte hör sig själv i datorns högtalare. Avbryter den sig själv ändå, sänk volymen lite. Med hörlurar fungerar det alltid.</p>
-    <p>Svarstiden räknas från att du har tystnat (efter en kort paus på 0,7 sekunder, som också ingår) tills det första ljudet spelas.</p>
+    <summary data-t="about">About the conversation</summary>
+    <p data-t="about_echo">The microphone uses the browser's echo cancellation, so that it does not hear itself in the computer's speakers. If it still interrupts itself, turn the volume down a little. With headphones it always works.</p>
+    <p data-t="about_time">The time is counted from when you stopped talking (including a short pause of 0.7 seconds) until the first sound is played.</p>
   </details>
 </main>
 <script>
+// The page in the house's language, which the brain writes in <html lang>. English first.
+const LANGS = ["en", "sv", "de", "fr", "nb", "da", "es", "fi"];
+const TEXTS = {
+  title: ["Talk with the house", "Samtal med huset", "Gespräch mit dem Haus", "Parler avec la maison", "Samtale med huset", "Samtale med huset", "Conversación con la casa", "Keskustelu talon kanssa"],
+  lead: ["Talk as usual. It listens all the time, also while it answers, so you can interrupt it. Everything runs in the house, without the internet.", "Prata som vanligt. Den lyssnar hela tiden, också medan den svarar, så du kan avbryta mitt i. Allt körs i huset, utan internet.", "Sprich ganz normal. Es hört die ganze Zeit zu, auch während es antwortet, du kannst es also unterbrechen. Alles läuft im Haus, ohne Internet.", "Parle normalement. Elle écoute tout le temps, même quand elle répond, tu peux donc l'interrompre. Tout fonctionne dans la maison, sans internet.", "Snakk som vanlig. Det lytter hele tiden, også mens det svarer, så du kan avbryte midt i. Alt kjører i huset, uten internett.", "Tal som normalt. Det lytter hele tiden, også mens det svarer, så du kan afbryde midt i. Alt kører i huset, uden internet.", "Habla con normalidad. Escucha todo el tiempo, también mientras responde, así que puedes interrumpirla. Todo funciona en la casa, sin internet.", "Puhu tavalliseen tapaan. Se kuuntelee koko ajan, myös vastatessaan, joten voit keskeyttää sen. Kaikki toimii talossa ilman internetiä."],
+  start: ["Start the conversation", "Starta samtalet", "Gespräch starten", "Démarrer la conversation", "Start samtalen", "Start samtalen", "Iniciar la conversación", "Aloita keskustelu"],
+  sample: ["Hear the voice", "Provlyssna rösten", "Stimme anhören", "Écouter la voix", "Hør stemmen", "Hør stemmen", "Escuchar la voz", "Kuuntele ääntä"],
+  reset: ["Start over", "Börja om", "Neu beginnen", "Recommencer", "Begynn på nytt", "Begynd forfra", "Empezar de nuevo", "Aloita alusta"],
+  own: ["Write a sentence of your own to hear (optional)", "Skriv en egen mening att provlyssna (valfritt)", "Eigenen Satz zum Anhören schreiben (optional)", "Écris une phrase à écouter (facultatif)", "Skriv en egen setning å høre (valgfritt)", "Skriv din egen sætning at høre (valgfrit)", "Escribe una frase para escucharla (opcional)", "Kirjoita oma lause kuunneltavaksi (valinnainen)"],
+  press: ["Press Start the conversation", "Tryck på Starta samtalet", "Drücke auf Gespräch starten", "Appuie sur Démarrer la conversation", "Trykk på Start samtalen", "Tryk på Start samtalen", "Pulsa Iniciar la conversación", "Paina Aloita keskustelu"],
+  stat_first: ["From when you stop talking until the answer is heard", "Från att du tystnar till att svaret hörs", "Vom Ende deines Satzes bis zur hörbaren Antwort", "Entre la fin de ta phrase et la réponse audible", "Fra du blir stille til svaret høres", "Fra du tier, til svaret høres", "Desde que callas hasta que se oye la respuesta", "Siitä kun lopetat puhumisen siihen kun vastaus kuuluu"],
+  stat_stt: ["Whisper (speech to text)", "Whisper (tal till text)", "Whisper (Sprache zu Text)", "Whisper (parole en texte)", "Whisper (tale til tekst)", "Whisper (tale til tekst)", "Whisper (voz a texto)", "Whisper (puhe tekstiksi)"],
+  stat_llm: ["Ollama, the first word", "Ollama, första ordet", "Ollama, das erste Wort", "Ollama, le premier mot", "Ollama, det første ordet", "Ollama, det første ord", "Ollama, la primera palabra", "Ollama, ensimmäinen sana"],
+  stat_tts: ["The voice, the first sentence", "Rösten, första meningen", "Die Stimme, der erste Satz", "La voix, la première phrase", "Stemmen, den første setningen", "Stemmen, den første sætning", "La voz, la primera frase", "Ääni, ensimmäinen lause"],
+  about: ["About the conversation", "Om samtalet", "Über das Gespräch", "À propos de la conversation", "Om samtalen", "Om samtalen", "Acerca de la conversación", "Tietoja keskustelusta"],
+  about_echo: ["The microphone uses the browser's echo cancellation, so that it does not hear itself in the computer's speakers. If it still interrupts itself, turn the volume down a little. With headphones it always works.", "Mikrofonen använder webbläsarens ekosläckning, så att den inte hör sig själv i datorns högtalare. Avbryter den sig själv ändå, sänk volymen lite. Med hörlurar fungerar det alltid.", "Das Mikrofon nutzt die Echounterdrückung des Browsers, damit es sich nicht selbst in den Lautsprechern hört. Unterbricht es sich trotzdem, stell die Lautstärke etwas leiser. Mit Kopfhörern klappt es immer.", "Le micro utilise l'annulation d'écho du navigateur pour ne pas s'entendre dans les haut-parleurs. Si elle s'interrompt quand même, baisse un peu le volume. Avec un casque, cela marche toujours.", "Mikrofonen bruker nettleserens ekkodemping, så den ikke hører seg selv i høyttalerne. Avbryter den seg selv likevel, skru volumet litt ned. Med hodetelefoner virker det alltid.", "Mikrofonen bruger browserens ekkoannullering, så den ikke hører sig selv i højttalerne. Afbryder den alligevel sig selv, så skru lidt ned for lyden. Med hovedtelefoner virker det altid.", "El micrófono usa la cancelación de eco del navegador para no oírse en los altavoces. Si aun así se interrumpe, baja un poco el volumen. Con auriculares funciona siempre.", "Mikrofoni käyttää selaimen kaiunpoistoa, jotta se ei kuule itseään kaiuttimista. Jos se silti keskeyttää itsensä, laske äänenvoimakkuutta hieman. Kuulokkeilla se toimii aina."],
+  about_time: ["The time is counted from when you stopped talking (including a short pause of 0.7 seconds) until the first sound is played.", "Svarstiden räknas från att du har tystnat (efter en kort paus på 0,7 sekunder, som också ingår) tills det första ljudet spelas.", "Die Zeit zählt ab dem Ende deines Satzes (einschließlich einer kurzen Pause von 0,7 Sekunden) bis zum ersten Ton.", "Le temps est compté depuis la fin de ta phrase (y compris une courte pause de 0,7 seconde) jusqu'au premier son.", "Tiden regnes fra du ble stille (inkludert en kort pause på 0,7 sekunder) til den første lyden spilles.", "Tiden regnes, fra du tav (inklusive en kort pause på 0,7 sekunder), til den første lyd afspilles.", "El tiempo se cuenta desde que dejas de hablar (incluida una breve pausa de 0,7 segundos) hasta que suena el primer sonido.", "Aika lasketaan siitä, kun lopetit puhumisen (mukaan lukien 0,7 sekunnin tauko), siihen kun ensimmäinen ääni soi."],
+  cut: ["Interrupted by you", "Avbruten av dig", "Von dir unterbrochen", "Interrompue par toi", "Avbrutt av deg", "Afbrudt af dig", "Interrumpida por ti", "Keskeytit"],
+  answering: ["Answering … (talk to interrupt)", "Svarar … (prata för att avbryta)", "Antwortet … (sprich, um zu unterbrechen)", "Répond … (parle pour interrompre)", "Svarer … (snakk for å avbryte)", "Svarer … (tal for at afbryde)", "Responde … (habla para interrumpir)", "Vastaa … (keskeytä puhumalla)"],
+  listening: ["Listening", "Lyssnar", "Hört zu", "Écoute", "Lytter", "Lytter", "Escucha", "Kuuntelee"],
+  you_talk: ["You are talking", "Du pratar", "Du sprichst", "Tu parles", "Du snakker", "Du taler", "Estás hablando", "Sinä puhut"],
+  thinking: ["Thinking …", "Tänker …", "Denkt nach …", "Réfléchit …", "Tenker …", "Tænker …", "Pensando …", "Miettii …"],
+  quiet: ["Be quiet for a second …", "Var tyst en sekund …", "Sei eine Sekunde still …", "Silence, une seconde …", "Vær stille et sekund …", "Vær stille et sekund …", "Silencio un segundo …", "Ole hiljaa hetki …"],
+  model: ["Model: {0}. Voice: {1}.", "Modell: {0}. Röst: {1}.", "Modell: {0}. Stimme: {1}.", "Modèle : {0}. Voix : {1}.", "Modell: {0}. Stemme: {1}.", "Model: {0}. Stemme: {1}.", "Modelo: {0}. Voz: {1}.", "Malli: {0}. Ääni: {1}."],
+  no_words: ["Listening (heard no words)", "Lyssnar (hörde inga ord)", "Hört zu (keine Worte gehört)", "Écoute (aucun mot entendu)", "Lytter (hørte ingen ord)", "Lytter (hørte ingen ord)", "Escucha (no oyó palabras)", "Kuuntelee (ei kuullut sanoja)"],
+  reading: ["The voice is reading the answer …", "Rösten läser in svaret …", "Die Stimme spricht die Antwort ein …", "La voix prépare la réponse …", "Stemmen leser inn svaret …", "Stemmen indlæser svaret …", "La voz prepara la respuesta …", "Ääni lukee vastausta …"],
+  times: ["Ollama first word {0} · whole answer {1}", "Ollama första ordet {0} · hela svaret {1}", "Ollama erstes Wort {0} · ganze Antwort {1}", "Ollama premier mot {0} · réponse entière {1}", "Ollama første ord {0} · hele svaret {1}", "Ollama første ord {0} · hele svaret {1}", "Ollama primera palabra {0} · respuesta completa {1}", "Ollama ensimmäinen sana {0} · koko vastaus {1}"],
+  error: ["Error: {0}", "Fel: {0}", "Fehler: {0}", "Erreur : {0}", "Feil: {0}", "Fejl: {0}", "Error: {0}", "Virhe: {0}"],
+  lost: ["The connection to THEaiBrain was lost. Reload the page.", "Kontakten med THEaiBrain bröts. Ladda om sidan.", "Die Verbindung zu THEaiBrain ist abgebrochen. Lade die Seite neu.", "La connexion à THEaiBrain est perdue. Recharge la page.", "Forbindelsen til THEaiBrain ble brutt. Last siden på nytt.", "Forbindelsen til THEaiBrain blev afbrudt. Genindlæs siden.", "Se perdió la conexión con THEaiBrain. Recarga la página.", "Yhteys THEaiBrainiin katkesi. Lataa sivu uudelleen."],
+  no_mic: ["No microphone: {0}", "Ingen mikrofon: {0}", "Kein Mikrofon: {0}", "Pas de micro : {0}", "Ingen mikrofon: {0}", "Ingen mikrofon: {0}", "Sin micrófono: {0}", "Ei mikrofonia: {0}"],
+};
+const t = (key, ...values) => values.reduce((s, v, i) => s.replace(`{${i}}`, () => v), TEXTS[key][Math.max(0, LANGS.indexOf(document.documentElement.lang))]);
+document.title = t('title');
+for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
+for (const el of document.querySelectorAll('[data-placeholder]')) el.placeholder = t(el.dataset.placeholder);
+
 const $ = (id) => document.getElementById(id);
 const RATE = 16000, FRAME = 320;            // 20 ms frames at 16 kHz
 const END_SILENCE = 700, PRE_ROLL = 300, MIN_SPEECH = 250, BARGE = 220;
@@ -85,7 +121,7 @@ function stopPlayback() {
   const cut = playing() || sources.length > 0;
   for (const s of sources) { try { s.stop(); } catch (e) {} }
   sources = []; playUntil = 0; queue = Promise.resolve(); turn++;
-  if (cut && lastAi) { lastAi.classList.add('cut'); lastAi.append(Object.assign(document.createElement('small'), { textContent: 'Avbruten av dig' })); }
+  if (cut && lastAi) { lastAi.classList.add('cut'); lastAi.append(Object.assign(document.createElement('small'), { textContent: t('cut') })); }
   cur = null; lastAi = null;
 }
 
@@ -103,8 +139,8 @@ function play(buf, myTurn) {
       const delay = performance.now() - tEnd + (at - out.currentTime) * 1000 + END_SILENCE;
       $('s-first').textContent = fmt(delay);
     }
-    if (state !== 'you') setState('talk', 'Svarar … (prata för att avbryta)');
-    src.onended = () => { sources = sources.filter((x) => x !== src); if (!playing() && state === 'talk') setState('listen', 'Lyssnar'); };
+    if (state !== 'you') setState('talk', t('answering'));
+    src.onended = () => { sources = sources.filter((x) => x !== src); if (!playing() && state === 'talk') setState('listen', t('listening')); };
   });
 }
 
@@ -119,7 +155,7 @@ function onFrame(f) {
   let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
   const rms = Math.sqrt(sum / f.length);
   frames++;
-  if (frames < 75) { calib.push(rms); if (frames === 74) { calib.sort(); floor = Math.max(0.002, calib[Math.floor(calib.length * 0.6)]); setState('listen', 'Lyssnar'); } return; }
+  if (frames < 75) { calib.push(rms); if (frames === 74) { calib.sort(); floor = Math.max(0.002, calib[Math.floor(calib.length * 0.6)]); setState('listen', t('listening')); } return; }
   // Higher bar while the answer plays: what is left of the echo should not count as you.
   const thr = Math.max(0.012, floor * 4) * (playing() ? 2.5 : 1);
   $('lvl').style.width = Math.min(100, rms * 600) + '%';
@@ -134,7 +170,7 @@ function onFrame(f) {
       send({ t: 'start' });
       for (const p of preroll) sendPcm(p);
       preroll = [];
-      setState('you', 'Du pratar');
+      setState('you', t('you_talk'));
     }
     return;
   }
@@ -142,10 +178,10 @@ function onFrame(f) {
   if (loud) { speechMs += 20; silenceMs = 0; } else silenceMs += 20;
   if (silenceMs >= END_SILENCE) {
     speaking = false; loudMs = 0;
-    if (speechMs < MIN_SPEECH) { send({ t: 'cancel' }); setState('listen', 'Lyssnar'); return; }
+    if (speechMs < MIN_SPEECH) { send({ t: 'cancel' }); setState('listen', t('listening')); return; }
     tEnd = performance.now(); firstPlayed = false; turn++;
     send({ t: 'end' });
-    setState('think', 'Tänker …');
+    setState('think', t('thinking'));
   }
 }
 
@@ -165,7 +201,7 @@ async function start() {
   const node = new AudioWorkletNode(ctx, 'p');
   node.port.onmessage = (e) => onFrame(e.data);
   ctx.createMediaStreamSource(stream).connect(node);
-  setState('idle', 'Var tyst en sekund …');
+  setState('idle', t('quiet'));
 }
 
 function connect() {
@@ -176,33 +212,33 @@ function connect() {
     if (typeof e.data !== 'string') { if (out) play(e.data, myTurn); return; }
     const m = JSON.parse(e.data);
     if (m.t === 'hello') {
-      $('model').textContent = 'Modell: ' + m.model + '. Röst: ' + m.voice + '.';
-      if (state === 'think' && !speaking) setState('listen', 'Lyssnar');
+      $('model').textContent = t('model', m.model, m.voice);
+      if (state === 'think' && !speaking) setState('listen', t('listening'));
     } else if (m.t === 'heard') {
       add('you', m.text, 'Whisper ' + fmt(m.stt_ms)); $('s-stt').textContent = fmt(m.stt_ms);
       myTurn = turn; cur = null;
     } else if (m.t === 'nothing') {
-      setState('listen', 'Lyssnar (hörde inga ord)');
+      setState('listen', t('no_words'));
     } else if (m.t === 'text') {
       if (!cur) cur = lastAi = add('ai', m.text);
       else cur.firstChild.textContent += ' ' + m.text;
-      if (state === 'think') setState('think', 'Rösten läser in svaret …');
+      if (state === 'think') setState('think', t('reading'));
     } else if (m.t === 'say') {
-      if (m.text === '(provlyssning)') { myTurn = turn; return; }
+      if (m.sample) { myTurn = turn; return; }
       if ($('s-tts').dataset.turn !== String(myTurn)) { $('s-tts').dataset.turn = String(myTurn); $('s-tts').textContent = fmt(m.tts_ms); }
     } else if (m.t === 'done') {
       $('s-llm').textContent = fmt(m.llm_first_ms);
-      if (cur) cur.append(Object.assign(document.createElement('small'), { textContent: `Ollama första ordet ${fmt(m.llm_first_ms)} · hela svaret ${fmt(m.total_ms)}` }));
+      if (cur) cur.append(Object.assign(document.createElement('small'), { textContent: t('times', fmt(m.llm_first_ms), fmt(m.total_ms)) }));
       cur = null;
-      if (!playing() && !sources.length && state === 'think') setState('listen', 'Lyssnar');
+      if (!playing() && !sources.length && state === 'think') setState('listen', t('listening'));
     } else if (m.t === 'error') {
-      add('ai', 'Fel: ' + m.text); if (ctx) setState('listen', 'Lyssnar');
+      add('ai', t('error', m.text)); if (ctx) setState('listen', t('listening'));
     }
   };
-  ws.onclose = () => { setState('idle', 'Kontakten med THEaiBrain bröts. Ladda om sidan.'); };
+  ws.onclose = () => { setState('idle', t('lost')); };
 }
 
-$('start').onclick = () => start().catch((e) => setState('idle', 'Ingen mikrofon: ' + e.message));
+$('start').onclick = () => start().catch((e) => setState('idle', t('no_mic', e.message)));
 $('sample').onclick = () => { if (!out) out = new AudioContext(); stopPlayback(); send({ t: 'sample', text: $('sampletext').value }); };
 $('reset').onclick = () => { stopPlayback(); send({ t: 'reset' }); $('log').innerHTML = ''; };
 connect();

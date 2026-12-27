@@ -1,0 +1,15 @@
+configuration:
+  ai_task_entity:
+    name: "KI-Aufgabe"
+    description: "Die Entität der KI-Aufgabe, die die Vorschläge schreibt, zum Beispiel ai_task.openai_ai_task. Leer: die unter Einstellungen → System → Allgemein gewählte."
+  voice_id:
+    name: "Erkennen, wer spricht"
+    description: "Das Stimmmodell läuft in der App, auf dem Prozessor. Schalte es auf einem langsamen Gerät wie einem Raspberry Pi 4 aus."
+  ollama_url:
+    name: "Ollama (optional)"
+    description: "Ollama auf einem anderen Computer statt der Cloud-KI nutzen, zum Beispiel http://192.168.1.20:11434. Dann verlässt nichts das Haus."
+  ollama_model:
+    name: "Ollama-Modell"
+    description: "Wird nur mit Ollama verwendet."
+network:
+  8765/tcp: "Nur nötig, wenn etwas außerhalb von Home Assistant mit dem Gehirn spricht."

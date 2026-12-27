@@ -1,0 +1,15 @@
+configuration:
+  ai_task_entity:
+    name: "Tâche d'IA"
+    description: "L'entité de la tâche d'IA qui rédige les suggestions, par exemple ai_task.openai_ai_task. Vide : celle choisie sous Paramètres → Système → Général."
+  voice_id:
+    name: "Reconnaître qui parle"
+    description: "Le modèle vocal fonctionne dans l'application, sur le processeur. Désactivez-le sur un appareil lent comme un Raspberry Pi 4."
+  ollama_url:
+    name: "Ollama (facultatif)"
+    description: "Utiliser Ollama sur un autre ordinateur au lieu de l'IA du cloud, par exemple http://192.168.1.20:11434. Rien ne sort alors de la maison."
+  ollama_model:
+    name: "Modèle Ollama"
+    description: "Utilisé seulement avec Ollama."
+network:
+  8765/tcp: "Nécessaire seulement si quelque chose en dehors de Home Assistant parle au cerveau."
