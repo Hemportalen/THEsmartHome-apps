@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .store import Entity
+from .texts import text
 
 DAY_START_HOUR = 4
 WEEKDAY = "weekday"
@@ -73,25 +74,23 @@ class Habit:
     def key(self) -> str:
         return f"{self.kind}:{self.entity_id}:{self.days}"
 
-    def describe(self, entities: dict[str, Entity], language: str = "sv") -> str:
+    def describe(self, entities: dict[str, Entity], language: str = "en") -> str:
         entity = entities.get(self.entity_id)
         name = entity.name if entity else self.entity_id
         area = f" ({entity.area})" if entity and entity.area else ""
-        sv = language.startswith("sv")
-        days = ("vardagar" if self.days == WEEKDAY else "helger") if sv else ("weekdays" if self.days == WEEKDAY else "weekends")
+        days = text(language, "weekday" if self.days == WEEKDAY else "weekend")
         at = clock(self.minute)
-        spread = int(round(self.spread))
         if self.kind == "used":
-            hours = f"{at}–{clock(self.until or self.minute)}"
-            return f"{name}: används {days} {hours}" if sv else f"{name}: used on {days} {hours}"
-        verb = {
-            "on": ("slås på", "is turned on"),
-            "off": ("stängs av", "is turned off"),
-            "scene": ("startas", "is started"),
-        }[self.kind][0 if sv else 1]
-        if sv:
-            return f"{name}{area} {verb} {days} runt {at} (±{spread} min, {self.count} dagar)"
-        return f"{name}{area} {verb} on {days} around {at} (±{spread} min, {self.count} days)"
+            return text(language, "habit_used", name=name, days=days, hours=f"{at}–{clock(self.until or self.minute)}")
+        return text(
+            language,
+            f"habit_{self.kind}",
+            name=name + area,
+            days=days,
+            at=at,
+            spread=int(round(self.spread)),
+            count=self.count,
+        )
 
 
 def _spread(values: list[float]) -> float:

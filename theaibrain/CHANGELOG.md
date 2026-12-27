@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Eight languages: English (default), Swedish, German, French, Norwegian, Danish, Spanish and Finnish. Suggestions and habits are written in the house's language, chosen in THEsmartHome's admin panel. When it changes, the suggestion on show is withdrawn and written again.
+- The app's settings are in the same eight languages.
+- Talking with the house (/samtal, only on a computer of its own) follows the language too, with Ryan as the English voice.
+
 ## 0.8.0
 
 - Talking with the house in full duplex, on THEaiBrain on a computer of its own: http://localhost:8765/samtal. Whisper, Ollama and Piper with the house's voice, and you can talk over it. Not in this app (it has no Ollama of its own); the page says so.

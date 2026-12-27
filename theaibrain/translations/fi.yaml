@@ -1,0 +1,15 @@
+configuration:
+  ai_task_entity:
+    name: "Tekoälytehtävä"
+    description: "Ehdotukset kirjoittava tekoälytehtävän entiteetti, esimerkiksi ai_task.openai_ai_task. Tyhjä käyttää kohdassa Asetukset → Järjestelmä → Yleinen valittua."
+  voice_id:
+    name: "Tunnista puhuja"
+    description: "Äänimalli toimii sovelluksessa suorittimella. Poista se käytöstä hitaassa laitteessa, kuten Raspberry Pi 4:ssä."
+  ollama_url:
+    name: "Ollama (valinnainen)"
+    description: "Käytä toisella tietokoneella olevaa Ollamaa pilvitekoälyn sijaan, esimerkiksi http://192.168.1.20:11434. Silloin mikään ei lähde talosta."
+  ollama_model:
+    name: "Ollama-malli"
+    description: "Käytössä vain Ollaman kanssa."
+network:
+  8765/tcp: "Tarvitaan vain, jos jokin Home Assistantin ulkopuolinen keskustelee aivojen kanssa."

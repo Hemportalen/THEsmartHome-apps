@@ -80,6 +80,7 @@ from .conversation import Assistant, Conversation, Ear, Mouth, Talk
 from .discovery import Pairing, advertise
 from .engine import Brain
 from .store import Store
+from .texts import code, text
 from .suggest import ollama_request, parse_ollama
 from .voice import Voices, speechbrain_embedder
 from .housevoice import HouseVoice
@@ -126,13 +127,15 @@ def _this_computer(request: web.Request) -> bool:
 
 
 async def _samtal(request: web.Request) -> web.Response:
-    return web.FileResponse(PAGE, headers={"Cache-Control": "no-store"})
+    language = code(request.app[BRAIN].house.language)
+    page = PAGE.read_text(encoding="utf-8").replace('<html lang="en">', f'<html lang="{language}">', 1)
+    return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
 
 
-def conversation_missing() -> str | None:
+def conversation_missing(language: str) -> str | None:
     """Why the conversation cannot run here, in words for the page; None when it can."""
     if importlib.util.find_spec("piper_tts") is None:
-        return "Samtalet behöver Piper och Whisper. Kör installationen av THEaiBrain igen, så kommer de med."
+        return text(language, "conversation_missing")
     return None
 
 
@@ -140,7 +143,8 @@ async def _samtal_ws(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(max_msg_size=4 * 1024 * 1024)
     await ws.prepare(request)
     assistant = request.app.get(ASSISTANT)
-    missing = "Samtalet finns bara när THEaiBrain körs på en egen dator med Ollama." if assistant is None else conversation_missing()
+    language = request.app[BRAIN].house.language
+    missing = text(language, "conversation_own_computer") if assistant is None else conversation_missing(language)
     if missing:
         await ws.send_json({"t": "error", "text": missing})
         await ws.close()
@@ -155,7 +159,7 @@ async def _samtal_ws(request: web.Request) -> web.WebSocketResponse:
             await ws.send_bytes(data)
 
     conversation = Conversation(assistant, send_json, send_bytes)
-    await send_json({"t": "hello", "model": assistant.model, "voice": assistant.voice_name()})
+    await send_json({"t": "hello", "model": assistant.model, "voice": assistant.voice_name(), "language": assistant.language})
     try:
         async for msg in ws:
             if msg.type == web.WSMsgType.BINARY:
@@ -545,7 +549,8 @@ def run(db: str, token: str, ollama_url: str, model: str, host: str, port: int) 
     app = make_app(brain, token)
     housevoice = app[HOUSEVOICE]
     app[ASSISTANT] = Assistant(
-        Ear(), Mouth(store.folder / "piper", lambda: housevoice.voice_file("onnx")), Talk(ollama_url, model), model
+        Ear(), Mouth(store.folder / "piper", lambda: housevoice.voice_file("onnx")), Talk(ollama_url, model), model,
+        lambda: brain.house.language,
     )
     # On a computer, the brain announces itself so THEsmartHome finds it (the app in Home Assistant uses Supervisor instead).
     app[PAIRING] = Pairing(store, token)

@@ -59,9 +59,15 @@ class Brain:
             house.states[entity_id] = str(value.get("s") if isinstance(value, dict) else value)
             if isinstance(value, dict) and value.get("a"):
                 house.attributes[entity_id] = value["a"]
+        language = house.language
         for name in ("time_zone", "language", "quiet_start", "quiet_end", "paused", "ai"):
             if name in data:
                 setattr(house, name, data[name])
+        if house.language != language and self.current is not None:
+            # Written in the language the house had: ask again in the new one.
+            self._set_current(None)
+            self.last_ask = 0.0
+            self.last_fingerprint = None
         if recount:
             self.count_habits()
             # What was asked before was asked about another house: look again at once.

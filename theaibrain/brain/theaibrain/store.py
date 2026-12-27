@@ -60,7 +60,7 @@ class House:
     states: dict[str, str] = field(default_factory=dict)
     attributes: dict[str, dict[str, Any]] = field(default_factory=dict)
     time_zone: str = "Europe/Stockholm"
-    language: str = "sv"
+    language: str = "en"
     quiet_start: int = 23  # no new suggestions from 23:00 ...
     quiet_end: int = 6  # ... to 06:00
     paused: bool = False

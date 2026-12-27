@@ -1,0 +1,15 @@
+configuration:
+  ai_task_entity:
+    name: "AI-opgave"
+    description: "AI-opgaveentiteten, der skriver forslagene, for eksempel ai_task.openai_ai_task. Tom bruger den, der er valgt under Indstillinger → System → Generelt."
+  voice_id:
+    name: "Genkend, hvem der taler"
+    description: "Stemmemodellen kører i appen, på processoren. Slå den fra på en langsom enhed som en Raspberry Pi 4."
+  ollama_url:
+    name: "Ollama (valgfrit)"
+    description: "Brug Ollama på en anden computer i stedet for cloud-AI'en, for eksempel http://192.168.1.20:11434. Så forlader intet huset."
+  ollama_model:
+    name: "Ollama-model"
+    description: "Bruges kun med Ollama."
+network:
+  8765/tcp: "Kun nødvendig, hvis noget uden for Home Assistant taler med hjernen."
